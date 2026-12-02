@@ -8,11 +8,11 @@ import os
 import pathlib
 import shutil
 import shlex
+import stat
 import subprocess
 import uuid
 import zipfile
 from collections.abc import Iterator
-from urllib.parse import unquote, urlparse
 
 import pytest
 
@@ -130,62 +130,92 @@ def assert_isolated_spawns(trace: list[dict]) -> None:
                for s in spawns), "Reviewer inherited parent turns"
 
 
-def successful_reads(trace: list[dict]) -> set[pathlib.Path]:
-    """Inspect executed file reads, not filenames mentioned by the model."""
+def capture_read_inventory(
+    root: pathlib.Path, relative_paths: list[str],
+) -> dict[pathlib.Path, str]:
+    """Capture bounded trusted files before starting the candidate."""
+    if (not root.is_absolute() or not 1 <= len(relative_paths) <= 16
+            or os.open not in os.supports_dir_fd
+            or not hasattr(os, "O_NOFOLLOW")):
+        raise ValueError("A bounded inventory and no-follow directory access are required")
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    root_fd = os.open(root, directory_flags)
+    expected = {}
+    try:
+        for name in relative_paths:
+            relative = pathlib.Path(name)
+            if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+                raise ValueError("Expected read escapes the installed root")
+            target = root / relative
+            if target in expected:
+                raise ValueError("Duplicate expected read")
+            directory_fd = os.dup(root_fd)
+            try:
+                for part in relative.parts[:-1]:
+                    child_fd = os.open(part, directory_flags, dir_fd=directory_fd)
+                    os.close(directory_fd)
+                    directory_fd = child_fd
+                descriptor = os.open(
+                    relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    dir_fd=directory_fd,
+                )
+                with os.fdopen(descriptor, "rb") as source:
+                    before = os.fstat(source.fileno())
+                    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+                            or before.st_size > 1_048_576):
+                        raise ValueError("Expected read is not a bounded regular file")
+                    content = source.read(1_048_577)
+                    after = os.fstat(source.fileno())
+                if (not content or len(content) != before.st_size
+                        or (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                        != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+                    raise ValueError("Expected read changed during inventory capture")
+                expected[target] = content.decode("utf-8")
+            finally:
+                os.close(directory_fd)
+    finally:
+        os.close(root_fd)
+    return expected
+
+
+def successful_reads(
+    trace: list[dict], expected: dict[pathlib.Path, str],
+) -> set[pathlib.Path]:
+    """Match one completed literal read to its trusted pre-dispatch contents."""
     paths = set()
     for event in trace:
         if (event.get("type") != "event_msg"
                 or event.get("payload", {}).get("type") != "item_completed"):
             continue
         item = event["payload"].get("item", {})
+        commands = item.get("parsed_cmd", [])
         if (item.get("type") != "CommandExecution"
-                or item.get("status") not in {"completed", "failed"}
-                or not item.get("aggregated_output")):
+                or item.get("status") != "completed"
+                or type(item.get("exit_code")) is not int
+                or item["exit_code"] != 0
+                or not isinstance(commands, list) or len(commands) != 1):
             continue
-        output = item["aggregated_output"]
-        exit_code = item.get("exit_code")
-        # A compound `cat` can return useful file contents and then fail on a
-        # later missing operand. Count a file only when its own contents are
-        # visibly present in the captured output.
-        cwd_value = item.get("cwd")
-        if not cwd_value:
+        command = commands[0]
+        if not isinstance(command, dict) or command.get("type") not in {"read", "unknown"}:
             continue
-        cwd = pathlib.Path(unquote(urlparse(cwd_value).path))
-        for command in item.get("parsed_cmd", []):
-            if command.get("type") == "read" and command.get("path"):
-                if exit_code == 0:
-                    paths.add((cwd / command["path"]).resolve())
-            elif command.get("type") == "unknown":
-                # Codex labels compound shell commands as unknown. Inspect
-                # only standalone cat segments with literal absolute paths.
-                raw = command.get("cmd", "")
-                try:
-                    lexer = shlex.shlex(raw, posix=True, punctuation_chars=";")
-                    lexer.whitespace_split = True
-                    tokens = list(lexer)
-                except ValueError:
-                    continue
-                segments: list[list[str]] = [[]]
-                for token in tokens:
-                    if token == ";":
-                        segments.append([])
-                    else:
-                        segments[-1].append(token)
-                for args in segments:
-                    if (len(args) <= 1 or args[0] != "cat"
-                            or any(char in arg for arg in args
-                                   for char in "$`|&<>*?{}()")
-                            or not all(pathlib.Path(arg).is_absolute() for arg in args[1:])):
-                        continue
-                    for arg in args[1:]:
-                        path = pathlib.Path(arg).resolve()
-                        try:
-                            contents = path.read_text(encoding="utf-8")
-                        except (OSError, UnicodeError):
-                            continue
-                        evidence = contents[:200]
-                        if evidence and evidence in output:
-                            paths.add(path)
+        raw = command.get("cmd")
+        if not isinstance(raw, str) or any(char in raw for char in "$`|;&<>*?{}()\n\r"):
+            continue
+        try:
+            args = shlex.split(raw)
+        except ValueError:
+            continue
+        if len(args) == 3 and args[:2] == ["cat", "--"]:
+            args = ["cat", args[2]]
+        if len(args) != 2 or args[0] != "cat":
+            continue
+        path = pathlib.Path(args[1])
+        if not path.is_absolute() or ".." in path.parts or path not in expected:
+            continue
+        if command["type"] == "read" and command.get("path") != str(path):
+            continue
+        if expected[path] and item.get("aggregated_output") == expected[path]:
+            paths.add(path)
     return paths
 
 
@@ -263,6 +293,9 @@ def test_brainstorm_draft_review(
     prompt = """Run the installed EGM plugin's brainstorm, draft, and review
 skills on this synthetic test project. Read the skills from your available
 skills inventory; do not load a source checkout instead of the installed plugin.
+For each required installed SKILL.md and docs/codex.md, use one standalone cat
+command with one literal absolute file path. Read the entire file in that
+operation; do not combine it with other commands or a pipe.
 Feature: an offline command that counts nonblank UTF-8 lines in one local file.
 Use only the Python standard library. Print one decimal count plus newline.
 Whitespace-only lines are blank; empty files produce 0. Invalid UTF-8, a missing
@@ -284,7 +317,6 @@ Do not publish, commit, use external services or memory, or modify the plugin.
 Do not invent completed reviewers. Stop with a clear failure if required tools
 are unavailable. Keep the fixture small and reviews concise.
 """
-    trace = run_codex(installed_plugin, tmp_path, prompt)
     root = installed_plugin[3]
     # v0.1.0 uses underscores; current source skill names use hyphens.
     skill_dirs = {
@@ -297,7 +329,12 @@ are unavailable. Keep the fixture small and reviews concise.
         skill_dirs[skill] / "SKILL.md"
         for skill in ("egm-brainstorm", "egm-draft", "egm-review")
     }
-    reads = successful_reads(trace)
+    expected = capture_read_inventory(root, [
+        *(str(path.relative_to(root)) for path in sorted(required_skill_reads)),
+        "docs/codex.md",
+    ])
+    trace = run_codex(installed_plugin, tmp_path, prompt)
+    reads = successful_reads(trace, expected)
     assert required_skill_reads <= reads, "Installed skills not read"
     assert root / "docs/codex.md" in reads, "Codex reference not read"
     for name in ("concepts_brief.md", "design_draft.md", "docs/designs/line-count.md"):

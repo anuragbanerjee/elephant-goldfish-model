@@ -42,7 +42,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 // channel: 'chrome' finds the installed Chrome on Linux, macOS, and Windows; CHROME_PATH overrides it.
-const browser = await puppeteer.launch({ channel: 'chrome', executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] });
+const browser = await puppeteer.launch({ channel: 'chrome', executablePath: process.env.CHROME_PATH });
 
 async function capture({ url, out, width, height, scheme = 'light', fullPage = false, scale = 1 }) {
   const page = await browser.newPage();

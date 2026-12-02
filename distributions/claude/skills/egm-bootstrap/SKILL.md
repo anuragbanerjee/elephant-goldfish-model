@@ -60,8 +60,10 @@ If your harness has no subagent tool, run the scout steps inline.
 4.  **Tool Usage (CRITICAL)**: Use your shell, file-reading, file-writing, and file-editing tools for directory discovery and contract/README
     generation. Adhere to clean Markdown formatting directly during generation
     (standard headers, tables, and fenced code blocks). If a project markdown
-    formatter (e.g. `npx prettier --write`) is explicitly configured in the
-    repository, it may optionally be invoked.
+    formatter is explicitly configured and already installed in the repository
+    (e.g. `./node_modules/.bin/prettier --write`), it may optionally be invoked.
+    Do not download or install a formatter as a fallback; if it is missing,
+    keep the manually formatted output and report the missing local tool.
 5.  **Subagent Delegation**: Spawn sub-orchestrator workers in parallel.
 6.  **Mandatory Safety Gate (CRITICAL)**: If you discover more than 15
     subdirectories, you MUST immediately request user approval (using a structured question tool, if your harness has one, or plain chat) before proceeding with full-tree execution
@@ -322,8 +324,10 @@ If your harness has no subagent tool, run the scout steps inline.
 
     *   **Markdown Formatting**: Immediately after writing or correcting
         `target_filename` in `D`, ensure clean markdown formatting (valid headers,
-        tables, and code fences). If a project markdown formatter (e.g. `npx prettier --write`)
-        is configured in the repository, you may execute it on `target_filename`.
+        tables, and code fences). You may use an explicitly configured, already installed
+        repository formatter (e.g. `./node_modules/.bin/prettier --write`) on
+        `target_filename`. If it is missing, keep the manually formatted output
+        and report the missing local tool; do not download or install a fallback.
 
 3.  **Worker Reporting**: Once the assigned subtree is fully traversed, compile
     the `subtree_index` array containing the `path`, `summary`, `interface`,

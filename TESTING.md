@@ -23,8 +23,13 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 # Install testing dependencies
-pip install -r requirements-dev.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
 ```
+
+The hashed lock includes transitive dependencies and platform markers. CI uses the same lock.
+To update it, review `requirements-dev.in`, run
+`uv pip compile --universal --python-version 3.10 --generate-hashes --no-header requirements-dev.in -o requirements-dev.txt`,
+then review the dependency and hash changes and rerun the offline suite.
 
 If your Python version is older than 3.10, install a newer version from [python.org/downloads](https://www.python.org/downloads/) or your system's package manager. Open a new terminal and verify the updated version before continuing. If `python3` still points to the older version, use the newer interpreter explicitly (for example, `python3.12 -m venv .venv`).
 

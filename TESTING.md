@@ -16,7 +16,8 @@ for a future reviewed replacement and are unavailable in this candidate.
 Containment is not verification completion: genuine EGM workflow, isolated
 lifecycle, cleanup, resource-access, and trace-schema verification remain unmet.
 Historical results apply only to their recorded commits. A skip or refusal
-does not establish safe native integration.
+does not establish safe native integration. Default discovery skips and body
+refusals are not successful live verification and satisfy no verification gates.
 
 ---
 
@@ -88,57 +89,69 @@ pytest tests/unit/test_link_integrity.py -v
 
 ## Native Claude Reviewer Probe (Disabled, Reference Only)
 
-With an authenticated Claude Code 2.1.271+ installation, run:
+Unavailable in this candidate, including with an authenticated Claude Code
+2.1.271+ installation. The historical command is disabled:
 
 ```bash
+# DISABLED: selected live entrypoint raises RuntimeError
 EGM_CLAUDE_LIVE=1 pytest tests/integration/test_claude.py
 ```
 
-This uses the account's model quota. It builds the Claude runtime and gives it
-a unique test name. Two probes invoke the review skill with folder-scoped read
-permissions and no approval hook. They check that a native reviewer reads only
-its persona, sees no parent or project `CLAUDE.md` context, and stops without a
-verdict when an explicit deny rule blocks its persona. This is a focused probe,
-not the full review workflow or a marketplace installation test.
+The previous harness was intended to use the account's model quota to build a
+uniquely named Claude runtime. Two probes were intended to invoke the review
+skill with folder-scoped read permissions and no approval hook, checking for
+persona-only reads, no parent or project `CLAUDE.md` context, and no verdict
+when an explicit deny rule blocked the persona. These intended checks do not
+prove isolation, resource access, or cleanup in this candidate. The historical
+scope was a focused probe, not the full review workflow or marketplace install.
 See [Claude integration](docs/claude.md).
 
 ---
 
 ## Native Codex Integration Tests (Disabled, Reference Only)
 
-Opt-in integration tests run the live candidate through a temporary Codex marketplace:
+Unavailable in this candidate. The previous opt-in harness was intended to run
+a live candidate through a temporary Codex marketplace:
 
 ```sh
+# DISABLED: selected live entrypoint raises RuntimeError
 EGM_CODEX_LIVE=1 pytest tests/integration/test_codex.py -v
 ```
 
-Tests verify candidate installation, fresh-context reviewer isolation, and workflow artifacts.
-Each test runs with an authenticated Codex CLI in an isolated sandbox.
+The intended checks covered candidate installation, fresh-context reviewer
+isolation, and workflow artifacts using an authenticated Codex CLI. The intended
+sandbox, isolation, and cleanup behavior is not proven in this candidate.
 See [Codex integration](docs/codex.md).
 
-To test a tagged OpenAI release archive instead of the checkout, download the
-archive and `SHA256SUMS` from the same GitHub release, verify the checksum, then
-run the same suite with the archive path:
+The previous release-archive path called for downloading a tagged OpenAI
+archive and `SHA256SUMS` from the same GitHub release, verifying the checksum,
+then supplying the archive path. This command block is also disabled:
 
 ```sh
+# DISABLED: selected live entrypoint raises RuntimeError
 shasum -a 256 -c --ignore-missing SHA256SUMS
 EGM_CODEX_RELEASE_ZIP=/absolute/path/to/egm-openai-0.1.0.zip \
   EGM_CODEX_LIVE=1 pytest tests/integration/test_codex.py -v
 ```
 
-The test creates a temporary local marketplace around the archive, checks every
-installed archive file byte-for-byte, and removes the temporary plugin and
-marketplace afterward. It consumes authenticated Codex model usage. Record the
-release tag, source commit, archive checksum, host and model versions, and each
-result separately. A failed workflow or missing native evidence is not a pass.
+The previous harness was intended to create a temporary local marketplace,
+compare installed archive files byte-for-byte, and remove the temporary plugin
+and marketplace using authenticated Codex model usage. This candidate does not
+perform or validate those operations, resource access, or trace schemas. Future
+verification must record the release tag, source commit, archive checksum,
+host and model versions, and each result separately. A failed workflow or
+missing native evidence is not a pass.
 
 ---
 
-## Harness Test Record
+## Harness Test Record (Upstream Historical Reports)
 
-A harness counts as supported after `/egm-brainstorm`, `/egm-draft`, and
-`/egm-review` run end to end through its plugin install (see
-[Harnesses](docs/harnesses.md)). Add a row for each run.
+These rows preserve upstream historical reports, not support or gate completion
+for this candidate. Reports with recorded commit IDs apply only to those
+commits; rows without commit IDs cannot establish this candidate's support.
+The upstream support criterion was end-to-end `/egm-brainstorm`, `/egm-draft`,
+and `/egm-review` runs through the plugin install (see
+[Harnesses](docs/harnesses.md)). This candidate has not completed those workflows.
 
 | Harness | Version | Date | Install | Brainstorm | Draft | Review | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -2,6 +2,22 @@
 
 This document provides a step-by-step developer playbook for running unit tests across the EGM skill suite.
 
+## Native live probes are disabled
+
+Native Codex and Claude integration is disabled pending reviewed isolated
+credential, client-state, and resource boundaries. Neither `EGM_CODEX_LIVE=1`
+nor `EGM_CLAUDE_LIVE=1` enables live execution. The existing environment
+predicates still control test discovery; direct live entrypoints raise
+`RuntimeError` before client, plugin setup, inventory, or cleanup work. The
+generator fixture refuses on its first iteration.
+
+The native command examples and behavior descriptions below are references
+for a future reviewed replacement and are unavailable in this candidate.
+Containment is not verification completion: genuine EGM workflow, isolated
+lifecycle, cleanup, resource-access, and trace-schema verification remain unmet.
+Historical results apply only to their recorded commits. A skip or refusal
+does not establish safe native integration.
+
 ---
 
 ## Setup
@@ -70,7 +86,7 @@ pytest tests/unit/test_link_integrity.py -v
 
 ---
 
-## Native Claude Reviewer Probe (Opt-in)
+## Native Claude Reviewer Probe (Disabled, Reference Only)
 
 With an authenticated Claude Code 2.1.271+ installation, run:
 
@@ -88,7 +104,7 @@ See [Claude integration](docs/claude.md).
 
 ---
 
-## Native Codex Integration Tests (Opt-in)
+## Native Codex Integration Tests (Disabled, Reference Only)
 
 Opt-in integration tests run the live candidate through a temporary Codex marketplace:
 

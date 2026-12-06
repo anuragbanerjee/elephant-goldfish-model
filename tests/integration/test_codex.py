@@ -1,7 +1,7 @@
 # Copyright 2026 Google LLC.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Opt-in native Codex tests. No API use or config changes unless enabled."""
+"""Native Codex integration is disabled pending reviewed isolated client boundaries."""
 
 import json
 import os
@@ -22,11 +22,15 @@ InstalledPlugin = tuple[str, str, pathlib.Path, pathlib.Path]
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("EGM_CODEX_LIVE") != "1",
-    reason="Set EGM_CODEX_LIVE=1 to install a temporary plugin and use Codex",
+    reason="Native Codex integration is disabled pending reviewed isolated client boundaries",
 )
 
 
 def cli(*args: str) -> dict:
+    raise RuntimeError(
+        "Live EGM client tests are disabled pending reviewed isolated "
+        "credential/client-state/resource boundaries."
+    )
     result = subprocess.run(
         ["codex", "plugin", *args, "--json"],
         capture_output=True, text=True, timeout=120, check=True,
@@ -38,7 +42,11 @@ def cli(*args: str) -> dict:
 def installed_plugin(
     repo_root: pathlib.Path, tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[InstalledPlugin]:
-    """Install the candidate through Codex without replacing the user's EGM."""
+    """Refuse live Codex installation until isolated client boundaries are reviewed."""
+    raise RuntimeError(
+        "Live EGM client tests are disabled pending reviewed isolated "
+        "credential/client-state/resource boundaries."
+    )
     assert shutil.which("codex"), "Codex CLI is required for live tests"
     source = tmp_path_factory.mktemp("egm-marketplace")
     release_zip = os.environ.get("EGM_CODEX_RELEASE_ZIP")
@@ -222,6 +230,10 @@ def successful_reads(
 def run_codex(
     installed_plugin: InstalledPlugin, workspace: pathlib.Path, prompt: str,
 ) -> list[dict]:
+    raise RuntimeError(
+        "Live EGM client tests are disabled pending reviewed isolated "
+        "credential/client-state/resource boundaries."
+    )
     selector, name, source, _ = installed_plugin
     # Ignore unrelated MCP servers, hooks, and plugins from user config while
     # retaining the CLI's normal authentication. Do not copy credentials.
@@ -262,6 +274,10 @@ def run_codex(
 def test_fresh_context_isolation(
     installed_plugin: InstalledPlugin, tmp_path: pathlib.Path,
 ) -> None:
+    raise RuntimeError(
+        "Live EGM client tests are disabled pending reviewed isolated "
+        "credential/client-state/resource boundaries."
+    )
     marker = "parent-only-" + uuid.uuid4().hex
     prompt = f"""Native EGM isolation test. Parent-only marker: {marker}
 Do not write or repeat this marker, or pass it to another agent.
@@ -290,6 +306,10 @@ external services, or conversation history. Report the actual child response.
 def test_brainstorm_draft_review(
     installed_plugin: InstalledPlugin, tmp_path: pathlib.Path,
 ) -> None:
+    raise RuntimeError(
+        "Live EGM client tests are disabled pending reviewed isolated "
+        "credential/client-state/resource boundaries."
+    )
     prompt = """Run the installed EGM plugin's brainstorm, draft, and review
 skills on this synthetic test project. Read the skills from your available
 skills inventory; do not load a source checkout instead of the installed plugin.

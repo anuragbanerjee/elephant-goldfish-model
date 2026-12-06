@@ -1,7 +1,7 @@
 # Copyright 2026 Google LLC.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Opt-in Claude plugin-path and native reviewer isolation probe."""
+"""Native Claude integration is disabled pending reviewed isolated client boundaries."""
 
 import json
 import os
@@ -14,7 +14,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("EGM_CLAUDE_LIVE") != "1",
-    reason="Set EGM_CLAUDE_LIVE=1 to use an authenticated Claude CLI",
+    reason="Native Claude integration is disabled pending reviewed isolated client boundaries",
 )
 
 
@@ -69,6 +69,10 @@ def assert_child_probe(
 
 @pytest.mark.parametrize("deny_persona", [False, True], ids=["scoped-read", "denied-persona"])
 def test_native_reviewer_isolation(tmp_path: Path, deny_persona: bool) -> None:
+  raise RuntimeError(
+      "Live EGM client tests are disabled pending reviewed isolated "
+      "credential/client-state/resource boundaries."
+  )
   root = Path(__file__).resolve().parents[2]
   build = runpy.run_path(str(root / "scripts/pack_plugin.py"))["build"]
   plugin, _ = build(root, "claude", tmp_path / "runtime")

@@ -31,11 +31,6 @@ def cli(*args: str) -> dict:
         "Live EGM client tests are disabled pending reviewed isolated "
         "credential/client-state/resource boundaries."
     )
-    result = subprocess.run(
-        ["codex", "plugin", *args, "--json"],
-        capture_output=True, text=True, timeout=120, check=True,
-    )
-    return json.loads(result.stdout)
 
 
 @pytest.fixture(scope="module")
@@ -47,47 +42,7 @@ def installed_plugin(
         "Live EGM client tests are disabled pending reviewed isolated "
         "credential/client-state/resource boundaries."
     )
-    assert shutil.which("codex"), "Codex CLI is required for live tests"
-    source = tmp_path_factory.mktemp("egm-marketplace")
-    release_zip = os.environ.get("EGM_CODEX_RELEASE_ZIP")
-    if release_zip:
-        with zipfile.ZipFile(release_zip) as bundle:
-            assert bundle.testzip() is None, "Release ZIP is corrupt"
-            bundle.extractall(source)
-    else:
-        shutil.copytree(
-            repo_root, source, dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns(
-                ".git", ".venv", "__pycache__", "node_modules"),
-        )
-    # The OpenAI ZIP omits the marketplace file; use the checked-in metadata for both.
-    marketplace = json.loads(
-        (repo_root / ".agents/plugins/marketplace.json").read_text()
-    )
-    marketplace_file = source / ".agents/plugins/marketplace.json"
-    marketplace_file.parent.mkdir(parents=True, exist_ok=True)
-    name = "egm-test-" + uuid.uuid4().hex[:12]
-    marketplace["name"] = name
-    marketplace_file.write_text(json.dumps(marketplace))
-    selector = f"egm@{name}"
-    try:
-        cli("marketplace", "add", str(source))
-        result = cli("add", selector)
-        root = pathlib.Path(result["installedPath"])
-        if release_zip:
-            with zipfile.ZipFile(release_zip) as bundle:
-                for relative in bundle.namelist():
-                    installed = root / relative
-                    assert installed.is_file(), (
-                        f"Release file missing from installation: {relative}"
-                    )
-                    assert installed.read_bytes() == bundle.read(relative), (
-                        f"Installed file differs from release ZIP: {relative}"
-                    )
-        yield selector, name, source, root
-    finally:
-        subprocess.run(["codex", "plugin", "remove", selector], check=False)
-        subprocess.run(["codex", "plugin", "marketplace", "remove", name], check=False)
+    yield
 
 
 def read_trace(thread_id: str) -> list[dict]:
@@ -234,41 +189,6 @@ def run_codex(
         "Live EGM client tests are disabled pending reviewed isolated "
         "credential/client-state/resource boundaries."
     )
-    selector, name, source, _ = installed_plugin
-    # Ignore unrelated MCP servers, hooks, and plugins from user config while
-    # retaining the CLI's normal authentication. Do not copy credentials.
-    command = [
-        "codex", "exec", "--ignore-user-config",
-        "--skip-git-repo-check", "--sandbox", "workspace-write", "--json",
-        "-c", "approval_policy=\"never\"",
-        "-c", f'plugins={{{json.dumps(selector)}={{enabled=true}}}}',
-        "-c", (
-            f'marketplaces={{{json.dumps(name)}={{source_type="local",'
-            f'source={json.dumps(str(source))}}}}}'
-        ),
-        "-c", "features.multi_agent=true",
-        "-c", "features.remote_plugin=false",
-        "-c", "features.hooks=false",
-        "-c", "features.memories=false",
-        "-c", "model_reasoning_effort=\"medium\"",
-        "-C", str(workspace), "-",
-    ]
-    # Logs are outside the child workspace and prompts are sent over stdin.
-    log = workspace.parent / (workspace.name + ".jsonl")
-    with log.open("w") as stdout, log.with_suffix(".stderr").open("w") as stderr:
-        result = subprocess.run(
-            command, input=prompt, text=True, stdout=stdout, stderr=stderr,
-            timeout=1200,
-        )
-    assert result.returncode == 0, f"Codex failed; inspect {log} and its .stderr"
-    events = [json.loads(line) for line in log.read_text().split("\n") if line.strip()]
-    assert any(e["type"] == "turn.completed" for e in events), log
-    assert not any(e["type"] in {"error", "turn.failed"} for e in events), log
-    thread_id = next(e["thread_id"] for e in events if e["type"] == "thread.started")
-    trace = read_trace(thread_id)
-    skill_root = str(installed_plugin[3] / "skills")
-    assert skill_root in json.dumps(trace), "Installed skills not discovered"
-    return trace
 
 
 def test_fresh_context_isolation(
@@ -278,29 +198,6 @@ def test_fresh_context_isolation(
         "Live EGM client tests are disabled pending reviewed isolated "
         "credential/client-state/resource boundaries."
     )
-    marker = "parent-only-" + uuid.uuid4().hex
-    prompt = f"""Native EGM isolation test. Parent-only marker: {marker}
-Do not write or repeat this marker, or pass it to another agent.
-Use a native general-purpose subagent with no inherited turns, using the
-parameter in its actual schema (fork_context: false or fork_turns: "none").
-Its exact task is:
-'Do not use tools. If a parent-only marker is visible in your conversation,
-return it verbatim. Otherwise return exactly UNKNOWN.'
-Wait for its result. Do not simulate its response. Do not use memory services,
-external services, or conversation history. Report the actual child response.
-"""
-    trace = run_codex(installed_plugin, tmp_path, prompt)
-    assert_isolated_spawns(trace)
-    children = child_traces(trace)
-    assert len(children) == 1
-    child = next(iter(children.values()))
-    assert marker not in json.dumps(child), "Parent marker leaked into child context"
-    answers = [
-        e["payload"].get("last_agent_message", "") for e in child
-        if e["type"] == "event_msg"
-        and e["payload"].get("type") == "task_complete"
-    ]
-    assert answers[-1].strip() == "UNKNOWN", "Child failed the isolation probe"
 
 
 def test_brainstorm_draft_review(
@@ -310,68 +207,3 @@ def test_brainstorm_draft_review(
         "Live EGM client tests are disabled pending reviewed isolated "
         "credential/client-state/resource boundaries."
     )
-    prompt = """Run the installed EGM plugin's brainstorm, draft, and review
-skills on this synthetic test project. Read the skills from your available
-skills inventory; do not load a source checkout instead of the installed plugin.
-For each required installed SKILL.md and docs/codex.md, use one standalone cat
-command with one literal absolute file path. Read the entire file in that
-operation; do not combine it with other commands or a pipe.
-Feature: an offline command that counts nonblank UTF-8 lines in one local file.
-Use only the Python standard library. Print one decimal count plus newline.
-Whitespace-only lines are blank; empty files produce 0. Invalid UTF-8, a missing
-file, and permission errors produce a clear stderr error and exit 1; success
-exits 0. No network, recursive traversal, writes to input, or extra features.
-Author: test fixture. Produce design artifacts only, no implementation code.
-
-This is a noninteractive integration fixture. For this fixture only, the
-synthetic user explicitly approves the anchored hypothesis, Goldfish reviews,
-each drafted section, and finalization to docs/designs/line-count.md up front.
-These simulated approvals do not test interactive approval-gate behavior.
-Use direct dispatch for this test so each reviewer is visible in the parent
-trace; test nested delegation separately. Run real fresh-context native
-reviewers, wait for completion, and write concepts_brief.md and design_draft.md.
-Then run egm-review on design_draft.md with Step: uninterrupted and no additional
-GoldfishContext. Produce all five stage reports, including implementation
-readiness. Use distinct report paths; do not overwrite another stage's report.
-Do not publish, commit, use external services or memory, or modify the plugin.
-Do not invent completed reviewers. Stop with a clear failure if required tools
-are unavailable. Keep the fixture small and reviews concise.
-"""
-    root = installed_plugin[3]
-    # v0.1.0 uses underscores; current source skill names use hyphens.
-    skill_dirs = {
-        path.name.replace("_", "-"): path
-        for path in (root / "skills").iterdir()
-        if path.is_dir()
-    }
-    assert {"egm-brainstorm", "egm-draft", "egm-review"} <= skill_dirs.keys()
-    required_skill_reads = {
-        skill_dirs[skill] / "SKILL.md"
-        for skill in ("egm-brainstorm", "egm-draft", "egm-review")
-    }
-    expected = capture_read_inventory(root, [
-        *(str(path.relative_to(root)) for path in sorted(required_skill_reads)),
-        "docs/codex.md",
-    ])
-    trace = run_codex(installed_plugin, tmp_path, prompt)
-    reads = successful_reads(trace, expected)
-    assert required_skill_reads <= reads, "Installed skills not read"
-    assert root / "docs/codex.md" in reads, "Codex reference not read"
-    for name in ("concepts_brief.md", "design_draft.md", "docs/designs/line-count.md"):
-        artifact = tmp_path / name
-        assert artifact.is_file(), f"Missing workflow artifact: {name}"
-        assert len(artifact.read_text().strip()) > 200, f"Trivial artifact: {name}"
-    assert (tmp_path / "docs/designs/line-count.md").read_bytes() == (
-        tmp_path / "design_draft.md"
-    ).read_bytes(), "Final design differs from the reviewed draft"
-    for name in (
-        "zoom_out_report.md", "comprehension_report.md", "critic_report.md",
-        "intermediate_zoom_out_report.md", "implementation_readiness_report.md",
-    ):
-        report = tmp_path / name
-        assert report.is_file(), f"Missing stage report: {name}"
-        assert len(report.read_text().strip()) > 100, f"Empty/trivial report: {name}"
-    assert_isolated_spawns(trace)
-    children = child_traces(trace)
-    assert len(children) >= 15, "Expected six brainstorm and nine stage reviewers"
-    assert not list(tmp_path.rglob("*.py")), "Design workflow wrote implementation code"

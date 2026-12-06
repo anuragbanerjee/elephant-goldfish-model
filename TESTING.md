@@ -12,6 +12,9 @@ body statement, raising `RuntimeError` before client, plugin setup, inventory,
 or cleanup work. Pytest fixture resolution can perform repository-root
 existence probes or temporary-directory setup before entering those bodies.
 The generator fixture refuses on its first iteration.
+Unreachable native execution, setup, cleanup, and packaging-loader bodies
+have been removed from these six entrypoints. Only the fixture's unreachable
+bare `yield` remains to preserve its generator shape.
 
 The native command examples and behavior descriptions below are references
 for a future reviewed replacement and are unavailable in this candidate.
